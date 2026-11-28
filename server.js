@@ -21,7 +21,15 @@ const TYPES = {
 };
 
 http.createServer((req, res) => {
-  const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  // A malformed escape like "/%E0%A4%A" makes decodeURIComponent throw; answer 400
+  // instead of letting it crash the process.
+  let url;
+  try {
+    url = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch {
+    res.writeHead(400).end('Bad Request');
+    return;
+  }
   let file = path.join(ROOT, url === '/' ? 'index.html' : url);
 
   // never serve outside the project directory
@@ -30,11 +38,19 @@ http.createServer((req, res) => {
     res.writeHead(403).end('Forbidden');
     return;
   }
+  // never serve dotfiles (.git, .env, .gitignore, .vercel...) or the server's own code
+  const rel = path.relative(ROOT, file);
+  if (rel.split(path.sep).some((seg) => seg.startsWith('.')) || ['server.js', 'package.json'].includes(rel)) {
+    res.writeHead(404).end('Not Found');
+    return;
+  }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
     file = path.join(file, 'index.html');
   }
-  if (!fs.existsSync(file)) {
-    file = path.join(ROOT, 'index.html'); // single-page fallback
+  let notFound = false;
+  if (!fs.existsSync(file) || !TYPES[path.extname(file).toLowerCase()]) {
+    file = path.join(ROOT, 'index.html'); // unknown path: show the page, but answer 404
+    notFound = true;
   }
 
   const ext = path.extname(file).toLowerCase();
@@ -43,10 +59,11 @@ http.createServer((req, res) => {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Cache-Control': url.startsWith('/assets/')
+    // decide caching from the file actually served, not the requested URL
+    'Cache-Control': !notFound && path.relative(ROOT, file).startsWith('assets' + path.sep)
       ? 'public, max-age=31536000, immutable'
       : 'public, max-age=0, must-revalidate',
   };
-  res.writeHead(200, headers);
+  res.writeHead(notFound ? 404 : 200, headers);
   fs.createReadStream(file).pipe(res);
 }).listen(PORT, () => console.log(`portfolio on :${PORT}`));
