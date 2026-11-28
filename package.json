@@ -1,0 +1,9 @@
+{
+  "name": "dante-portfolio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dante Fernandez — portfolio",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
