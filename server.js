@@ -38,17 +38,19 @@ http.createServer((req, res) => {
     res.writeHead(403).end('Forbidden');
     return;
   }
-  // never serve dotfiles (.git, .env, .gitignore, .vercel...) or the server's own code
-  const rel = path.relative(ROOT, file);
-  if (rel.split(path.sep).some((seg) => seg.startsWith('.')) || ['server.js', 'package.json'].includes(rel)) {
-    res.writeHead(404).end('Not Found');
-    return;
-  }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
     file = path.join(file, 'index.html');
   }
+  // Allowlist, not denylist: only index.html and files under assets/ are public.
+  // realpath collapses case (macOS/Windows), symlinks and trailing-dot tricks first,
+  // so "/SERVER.JS" or a dotfile can never slip through.
+  let real = null;
+  try { real = fs.realpathSync.native(file); } catch { /* missing: falls through to 404 */ }
+  const ASSETS = path.join(ROOT, 'assets') + path.sep;
+  const allowed = real && (real === path.join(ROOT, 'index.html') ||
+    (real.startsWith(ASSETS) && !path.relative(ROOT, real).split(path.sep).some((s) => s.startsWith('.'))));
   let notFound = false;
-  if (!fs.existsSync(file) || !TYPES[path.extname(file).toLowerCase()]) {
+  if (!allowed || !TYPES[path.extname(file).toLowerCase()]) {
     file = path.join(ROOT, 'index.html'); // unknown path: show the page, but answer 404
     notFound = true;
   }
